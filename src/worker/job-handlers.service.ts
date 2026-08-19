@@ -15,6 +15,7 @@ import {
   MAX_LEGACY_BATCH_RECORDS,
   type RegulatoryTransactionRecord,
 } from '@mavula/legacy-connectors';
+import type { PaymentWebhookStatus } from '@mavula/settlements';
 
 @Injectable()
 export class JobHandlersService {
@@ -88,10 +89,10 @@ export class JobHandlersService {
         'provider_reference',
       ),
       providerEventId: this.requiredString(
-        payload.provider_event_id || payload.providerEventId || payload.webhook_event_id || job.id,
+        payload.provider_event_id || payload.providerEventId || payload.webhook_event_id,
         'provider_event_id',
       ),
-      status: (payload.status || 'succeeded') as any,
+      status: this.requiredWebhookStatus(payload.status),
       failureReason: payload.failure_reason || payload.failureReason,
       payload,
     });
@@ -121,6 +122,13 @@ export class JobHandlersService {
   private requiredString(value: any, field: string): string {
     if (typeof value !== 'string' || !value.trim()) {
       throw new Error(`${field} is required`);
+    }
+    return value;
+  }
+
+  private requiredWebhookStatus(value: unknown): PaymentWebhookStatus {
+    if (value !== 'pending' && value !== 'succeeded' && value !== 'failed') {
+      throw new Error('status must be one of pending, succeeded, or failed');
     }
     return value;
   }
