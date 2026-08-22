@@ -7,6 +7,7 @@
 import { Controller, Get, Header } from '@nestjs/common';
 import { PlatformStatusService } from '../status/platform-status.service';
 import { Public } from '../auth/public.decorator';
+import { MetricsEndpoint } from '../auth/metrics.decorator';
 import { RequirePermissions } from '../auth/permissions.decorator';
 
 @Controller()
@@ -44,7 +45,7 @@ export class StatusController {
   }
 
   @Get('metrics')
-  @Public()
+  @MetricsEndpoint()
   @RequirePermissions('observability.read')
   @Header('Content-Type', 'text/plain; version=0.0.4')
   prometheusMetrics() {

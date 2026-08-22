@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AppModule } from '../src/app.module';
 import { JobsController } from '../src/controllers/jobs.controller';
+import { JobStoreService } from '../src/queue/job-store.service';
 import { StatusController } from '../src/controllers/status.controller';
 import { PlatformStatusService } from '../src/status/platform-status.service';
 import { PaymentOutboxPublisherService } from '../src/worker/payment-outbox-publisher.service';
@@ -14,6 +15,7 @@ import { readFileSync } from 'node:fs';
 describe('workbench worker runtime', () => {
   let moduleFixture: TestingModule;
   let jobsController: JobsController;
+  let jobStore: JobStoreService;
   let statusController: StatusController;
   let paymentOutboxPublisher: PaymentOutboxPublisherService;
   let paymentRuntime: PaymentProcessRuntimeService;
@@ -41,6 +43,7 @@ describe('workbench worker runtime', () => {
 
     await moduleFixture.init();
     jobsController = moduleFixture.get(JobsController);
+    jobStore = moduleFixture.get(JobStoreService);
     statusController = moduleFixture.get(StatusController);
     paymentOutboxPublisher = moduleFixture.get(PaymentOutboxPublisherService);
     paymentRuntime = moduleFixture.get(PaymentProcessRuntimeService);
@@ -80,7 +83,7 @@ describe('workbench worker runtime', () => {
     expect(job.status).toBe('QUEUED');
     expect(await worker.processOnce()).toBe(1);
 
-    const processed = await jobsController.get(job.id);
+    const processed = await jobsController.get({ tenantId: 'test_inst_001' }, job.id);
     expect(processed.status).toBe('COMPLETED');
     expect(processed.result).toMatchObject({
       accepted: true,
@@ -98,7 +101,7 @@ describe('workbench worker runtime', () => {
     });
 
     expect(await worker.processOnce()).toBe(1);
-    await expect(jobsController.get(job.id)).resolves.toMatchObject({
+    await expect(jobsController.get({ tenantId: 'test_inst_001' }, job.id)).resolves.toMatchObject({
       status: 'COMPLETED',
       result: {
         accepted: true,
@@ -189,13 +192,79 @@ describe('workbench worker runtime', () => {
     ).toThrow('Unsupported job type');
   });
 
+  it('rejects internal job types on the public jobs API', () => {
+    expect(() =>
+      jobsController.create({ tenantId: 'test_inst_001', identity: { permissions: ['workbench.jobs.write'] } }, {
+        type: 'LEDGER_CORE_EVENT',
+        payload: { event_type: 'LOAN_APPROVED' },
+      }),
+    ).toThrow('Job type is not accepted on the public jobs API');
+    expect(() =>
+      jobsController.create({ tenantId: 'test_inst_001', identity: { permissions: ['workbench.jobs.write'] } }, {
+        type: 'FENGINE_EVENT',
+        payload: { event_type: 'LOAN_APPROVED' },
+      }),
+    ).toThrow('Job type is not accepted on the public jobs API');
+  });
+
+  it('rejects operator settlement jobs without a privileged permission', () => {
+    expect(() =>
+      jobsController.create({ tenantId: 'test_inst_001', identity: { permissions: ['workbench.jobs.write'] } }, {
+        type: 'PAYMENT_SETTLEMENT',
+        payload: { provider_reference: 'provider_forbidden', provider_event_id: 'evt_forbidden' },
+      }),
+    ).toThrow('PAYMENT_SETTLEMENT requires finance.approve or internal.worker');
+  });
+
+  it('accepts privileged settlement jobs and hides cross-tenant lookups', async () => {
+    const capture = await jobsController.create({ tenantId: 'tenant_a', identity: { permissions: ['workbench.jobs.write'] } }, {
+      queue: 'payments',
+      type: 'PAYMENT_CAPTURE',
+      payload: paymentPayload('idem_privileged_settlement', 'provider_privileged_settlement'),
+    });
+    expect(await worker.processOnce()).toBe(1);
+
+    const settlement = await jobsController.create({
+      tenantId: 'tenant_a',
+      identity: { permissions: ['workbench.jobs.write', 'finance.approve'] },
+    }, {
+      queue: 'payments',
+      type: 'PAYMENT_SETTLEMENT',
+      payload: {
+        provider_reference: 'provider_privileged_settlement',
+        provider_event_id: 'evt_privileged_settlement',
+        status: 'succeeded',
+      },
+    });
+    expect(await worker.processOnce()).toBe(1);
+    await expect(jobsController.get({ tenantId: 'tenant_a' }, settlement.id)).resolves.toMatchObject({
+      status: 'COMPLETED',
+      result: { accepted: true, type: 'PAYMENT_SETTLEMENT', state: 'SETTLED' },
+    });
+    await expect(jobsController.get({ tenantId: 'tenant_b' }, capture.id)).rejects.toThrow('Job not found');
+    await expect(jobsController.get({ tenantId: 'tenant_a' }, capture.id)).resolves.toMatchObject({
+      id: capture.id,
+      tenant_id: 'tenant_a',
+    });
+    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ accepted: true }),
+    } as any);
+    await paymentOutboxPublisher.publishPending(10);
+    while (await worker.processOnce()) {
+      // Drain privileged-settlement outbox jobs so later platform tests stay isolated.
+    }
+    fetchMock.mockRestore();
+  });
+
   it('dispatches ledger-core events through the authenticated callback', async () => {
     const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
       ok: true,
       status: 200,
       json: async () => ({ accepted: true, executed_workflows: 1 }),
     } as any);
-    const job = await jobsController.create({ tenantId: 'test_inst_001' }, {
+    const job = await jobStore.enqueue({
       queue: 'platform',
       type: 'LEDGER_CORE_EVENT',
       tenant_id: 'test_inst_001',
@@ -203,7 +272,7 @@ describe('workbench worker runtime', () => {
     });
 
     expect(await worker.processOnce()).toBe(1);
-    await expect(jobsController.get(job.id)).resolves.toMatchObject({
+    await expect(jobsController.get({ tenantId: 'test_inst_001' }, job.id)).resolves.toMatchObject({
       status: 'COMPLETED',
       result: { accepted: true, executed_workflows: 1 },
     });
@@ -250,7 +319,7 @@ describe('workbench worker runtime', () => {
       },
     };
 
-    const job = await jobsController.create({ tenantId: 'test_inst_001' }, {
+    const job = await jobStore.enqueue({
       queue: 'platform',
       type: 'LEDGER_CORE_EVENT',
       tenant_id: 'test_inst_001',
@@ -258,7 +327,7 @@ describe('workbench worker runtime', () => {
     });
 
     expect(await worker.processOnce()).toBe(1);
-    await expect(jobsController.get(job.id)).resolves.toMatchObject({
+    await expect(jobsController.get({ tenantId: 'test_inst_001' }, job.id)).resolves.toMatchObject({
       status: 'COMPLETED',
       result: { accepted: true, event_id: event.event_id },
     });
@@ -308,7 +377,7 @@ describe('workbench worker runtime', () => {
       },
     };
 
-    const job = await jobsController.create({ tenantId: 'test_inst_001' }, {
+    const job = await jobStore.enqueue({
       queue: 'platform',
       type: 'LEDGER_CORE_EVENT',
       tenant_id: 'test_inst_001',
@@ -316,7 +385,7 @@ describe('workbench worker runtime', () => {
     });
 
     expect(await worker.processOnce()).toBe(1);
-    await expect(jobsController.get(job.id)).resolves.toMatchObject({
+    await expect(jobsController.get({ tenantId: 'test_inst_001' }, job.id)).resolves.toMatchObject({
       status: 'COMPLETED',
       result: { accepted: true, event_id: event.event_id },
     });
@@ -340,7 +409,7 @@ describe('workbench worker runtime', () => {
       json: async () => ({ accepted: true, event_id: 'evt_partial' }),
     } as any);
 
-    const job = await jobsController.create({ tenantId: 'test_inst_001' }, {
+    const job = await jobStore.enqueue({
       queue: 'platform',
       type: 'LEDGER_CORE_EVENT',
       tenant_id: 'test_inst_001',
@@ -356,7 +425,7 @@ describe('workbench worker runtime', () => {
     });
 
     expect(await worker.processOnce()).toBe(1);
-    await expect(jobsController.get(job.id)).resolves.toMatchObject({
+    await expect(jobsController.get({ tenantId: 'test_inst_001' }, job.id)).resolves.toMatchObject({
       status: 'COMPLETED',
       result: { accepted: true, event_id: 'evt_partial' },
     });
@@ -407,7 +476,7 @@ describe('workbench worker runtime', () => {
       },
     };
 
-    const job = await jobsController.create({ tenantId: 'test_inst_001' }, {
+    const job = await jobStore.enqueue({
       queue: 'platform',
       type: 'LEDGER_CORE_EVENT',
       tenant_id: 'test_inst_001',
@@ -415,7 +484,7 @@ describe('workbench worker runtime', () => {
     });
 
     expect(await worker.processOnce()).toBe(1);
-    await expect(jobsController.get(job.id)).resolves.toMatchObject({
+    await expect(jobsController.get({ tenantId: 'test_inst_001' }, job.id)).resolves.toMatchObject({
       status: 'COMPLETED',
       result: { accepted: true, event_id: event.event_id },
     });
@@ -434,7 +503,7 @@ describe('workbench worker runtime', () => {
     const serviceTokens = moduleFixture.get(ServiceTokenService);
     const tokenMock = jest.spyOn(serviceTokens, 'forTenant');
     tokenMock.mockClear();
-    const job = await jobsController.create({ tenantId: 'test_inst_001' }, {
+    const job = await jobStore.enqueue({
       queue: 'platform',
       type: 'LEDGER_CORE_EVENT',
       tenant_id: 'test_inst_001',
@@ -454,7 +523,7 @@ describe('workbench worker runtime', () => {
     });
 
     expect(await worker.processOnce()).toBe(1);
-    await expect(jobsController.get(job.id)).resolves.toMatchObject({
+    await expect(jobsController.get({ tenantId: 'test_inst_001' }, job.id)).resolves.toMatchObject({
       status: 'FAILED',
       last_error: 'domain event tenant does not match the worker job tenant',
     });

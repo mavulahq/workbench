@@ -45,7 +45,15 @@ export class LegacyBatchesController {
   }
 
   @Post('legacy-imports')
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_LEGACY_ARTIFACT_BYTES, files: 1 } }))
+  @UseInterceptors(FileInterceptor('file', {
+    limits: {
+      fileSize: MAX_LEGACY_ARTIFACT_BYTES,
+      files: 1,
+      fields: 8,
+      fieldNameSize: 128,
+      fieldNestingDepth: 1,
+    } as any,
+  }))
   async stageImport(
     @Req() req: any,
     @Headers('idempotency-key') idempotencyKey: string,

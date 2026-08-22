@@ -6,7 +6,7 @@
 
 import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Req } from '@nestjs/common';
 import { JobStoreService } from '../queue/job-store.service';
-import { CreateJobInput, JOB_TYPES, JobType } from '../types';
+import { CreateJobInput, JOB_TYPES, JobType, isInternalJobType, isPrivilegedJobType } from '../types';
 import { RequirePermissions } from '../auth/permissions.decorator';
 import { CreateJobV1Dto } from '../dto/create-job-v1.dto';
 
@@ -20,17 +20,29 @@ export class JobsController {
     if (body.tenant_id && body.tenant_id !== req.tenantId) {
       throw new ForbiddenException('tenant_id does not match the authenticated tenant');
     }
+    this.assertJobTypeAuthorization(body.type, req.identity?.permissions || []);
     return this.store.enqueue(this.validateCreateJob({ ...body, tenant_id: req.tenantId }));
   }
 
   @Get(':jobId')
   @RequirePermissions('workbench.read')
-  async get(@Param('jobId') jobId: string) {
-    const job = await this.store.get(jobId);
+  async get(@Req() req: any, @Param('jobId') jobId: string) {
+    const job = await this.store.get(jobId, req.tenantId);
     if (!job) {
       throw new NotFoundException(`Job not found: ${jobId}`);
     }
     return job;
+  }
+
+  private assertJobTypeAuthorization(type: string, permissions: string[]): void {
+    if (isInternalJobType(type)) {
+      throw new ForbiddenException('Job type is not accepted on the public jobs API');
+    }
+    if (isPrivilegedJobType(type)
+      && !permissions.includes('internal.worker')
+      && !permissions.includes('finance.approve')) {
+      throw new ForbiddenException('PAYMENT_SETTLEMENT requires finance.approve or internal.worker');
+    }
   }
 
   private validateCreateJob(body: CreateJobInput): CreateJobInput {

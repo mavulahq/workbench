@@ -18,7 +18,36 @@ export const JOB_TYPES = [
   'PLATFORM_HEALTH_CHECK',
 ] as const;
 
+export const PUBLIC_JOB_TYPES = [
+  'PAYMENT_CAPTURE',
+  'PAYMENT_DISBURSEMENT',
+  'PAYMENT_RECONCILIATION',
+] as const;
+
+export const PRIVILEGED_JOB_TYPES = [
+  'PAYMENT_SETTLEMENT',
+] as const;
+
+export const INTERNAL_JOB_TYPES = [
+  'LEGACY_EXPORT',
+  'LEGACY_IMPORT',
+  'LEDGER_CORE_EVENT',
+  'FENGINE_EVENT',
+  'PLATFORM_HEALTH_CHECK',
+] as const;
+
 export type JobType = (typeof JOB_TYPES)[number];
+export type PublicJobType = (typeof PUBLIC_JOB_TYPES)[number];
+export type PrivilegedJobType = (typeof PRIVILEGED_JOB_TYPES)[number];
+export type InternalJobType = (typeof INTERNAL_JOB_TYPES)[number];
+
+export function isInternalJobType(type: string): type is InternalJobType {
+  return (INTERNAL_JOB_TYPES as readonly string[]).includes(type);
+}
+
+export function isPrivilegedJobType(type: string): type is PrivilegedJobType {
+  return (PRIVILEGED_JOB_TYPES as readonly string[]).includes(type);
+}
 
 export interface WorkerJob {
   id: string;

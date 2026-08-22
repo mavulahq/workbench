@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { PUBLIC_ROUTE } from './public.decorator';
+import { METRICS_ROUTE } from './metrics.decorator';
 
 @Injectable()
 export class AccessTokenGuard implements CanActivate {
@@ -29,6 +30,9 @@ export class AccessTokenGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     if (this.reflector.getAllAndOverride<boolean>(PUBLIC_ROUTE, [context.getHandler(), context.getClass()])) return true;
     const request = context.switchToHttp().getRequest();
+    if (this.reflector.getAllAndOverride<boolean>(METRICS_ROUTE, [context.getHandler(), context.getClass()])) {
+      if (this.acceptMetricsScrape(request)) return true;
+    }
     const authorization = request.headers.authorization;
     if (typeof authorization !== 'string' || !authorization.startsWith('Bearer ')) {
       throw new UnauthorizedException('Bearer access token is required');
@@ -72,6 +76,27 @@ export class AccessTokenGuard implements CanActivate {
       });
     }
     return this.jwks;
+  }
+
+  private acceptMetricsScrape(request: any): boolean {
+    const scrapeToken = process.env.WORKBENCH_METRICS_TOKEN?.trim();
+    const authorization = request.headers.authorization;
+    if (!scrapeToken || typeof authorization !== 'string' || !authorization.startsWith('Bearer ')) {
+      return false;
+    }
+    if (authorization.slice(7) !== scrapeToken) {
+      return false;
+    }
+    request.identity = {
+      sub: 'metrics-scrape',
+      tenant_id: 'system',
+      institution_id: 'system',
+      roles: [],
+      permissions: ['observability.read'],
+    };
+    request.tenantId = 'system';
+    request.institutionId = 'system';
+    return true;
   }
 
   private required(name: string): string {
