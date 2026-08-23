@@ -36,6 +36,7 @@ export interface WorkerJob {
   failed_at?: string;
   last_error?: string;
   result?: any;
+  integrity?: string;
 }
 
 export interface CreateJobInput {

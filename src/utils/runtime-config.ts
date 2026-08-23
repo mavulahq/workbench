@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { assertRedisUrlAuthenticated, resolveJobSigningKey } from '../queue/job-integrity';
+
 function env(name: string, fallback?: string): string | undefined {
   const value = process.env[name];
   return value === undefined || value === '' ? fallback : value;
@@ -28,12 +30,15 @@ export function getRuntimeConfig() {
     .split(',')
     .map((queue) => queue.trim())
     .filter(Boolean);
+  const redisUrl = process.env.REDIS_URL || 'redis://localhost:16379';
+  assertRedisUrlAuthenticated(redisUrl);
+  resolveJobSigningKey();
 
   return {
     serviceName: 'workbench',
     version: process.env.npm_package_version || '0.1.0',
     port: Number(process.env.PORT || 3010),
-    redisUrl: process.env.REDIS_URL || 'redis://localhost:16379',
+    redisUrl,
     databaseUrl,
     legacyConnectorsDatabaseUrl: env('LEGACY_CONNECTORS_DATABASE_URL', databaseUrl)!,
     legacyBatchStore: env('WORKBENCH_LEGACY_BATCH_STORE', 'postgres')!,
