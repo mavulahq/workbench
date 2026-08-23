@@ -20,6 +20,11 @@ export const JOB_TYPES = [
 
 export type JobType = (typeof JOB_TYPES)[number];
 
+export interface WorkerJobAuth {
+  alg: 'HS256';
+  signature: string;
+}
+
 export interface WorkerJob {
   id: string;
   queue: string;
@@ -36,6 +41,7 @@ export interface WorkerJob {
   failed_at?: string;
   last_error?: string;
   result?: any;
+  auth?: WorkerJobAuth;
 }
 
 export interface CreateJobInput {

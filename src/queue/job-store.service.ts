@@ -10,6 +10,8 @@ import IORedis, { RedisOptions } from 'ioredis';
 import { CreateJobInput, QueueStats, WorkerJob } from '../types';
 import { createJobId } from '../utils/ids';
 import { getRuntimeConfig } from '../utils/runtime-config';
+import { signWorkerJob } from './job-auth';
+import { createRedisConnection } from './redis-connection';
 
 @Injectable()
 export class JobStoreService implements OnModuleDestroy {
@@ -36,6 +38,7 @@ export class JobStoreService implements OnModuleDestroy {
       created_at: now,
       updated_at: now,
     };
+    job.auth = signWorkerJob(job);
 
     if (this.usesMemory()) {
       return this.memory.enqueue(job);
@@ -63,20 +66,23 @@ export class JobStoreService implements OnModuleDestroy {
 
     const queueName = input.queue || 'platform';
     const queue = this.queue(queueName);
+    const createdAt = new Date().toISOString();
+    const scheduled: WorkerJob = {
+      id: input.schedule_id,
+      queue: queueName,
+      type: input.type,
+      tenant_id: input.tenant_id || 'system',
+      payload: input.payload || {},
+      status: 'QUEUED',
+      attempts: 0,
+      max_attempts: Number(input.max_attempts || 3),
+      created_at: createdAt,
+      updated_at: createdAt,
+    };
+    scheduled.auth = signWorkerJob(scheduled);
     await queue.add(
       input.type,
-      {
-        id: input.schedule_id,
-        queue: queueName,
-        type: input.type,
-        tenant_id: input.tenant_id || 'system',
-        payload: input.payload || {},
-        status: 'QUEUED',
-        attempts: 0,
-        max_attempts: Number(input.max_attempts || 3),
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
+      scheduled,
       {
         jobId: input.schedule_id,
         attempts: Number(input.max_attempts || 3),
@@ -336,17 +342,6 @@ class MemoryJobStore {
       items.splice(index, 1);
     }
   }
-}
-
-function createRedisConnection(redisUrl: string): RedisOptions {
-  const parsed = new URL(redisUrl);
-  return {
-    host: parsed.hostname || 'localhost',
-    port: Number(parsed.port || 6379),
-    password: parsed.password || undefined,
-    db: parsed.pathname ? Number(parsed.pathname.slice(1) || 0) : 0,
-    maxRetriesPerRequest: null,
-  };
 }
 
 function mapBullState(state: string): WorkerJob['status'] {

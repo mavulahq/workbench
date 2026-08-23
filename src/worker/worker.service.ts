@@ -6,6 +6,7 @@
 
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Worker } from 'bullmq';
+import { assertWorkerJobAuthenticated } from '../queue/job-auth';
 import { JobStoreService } from '../queue/job-store.service';
 import { WorkerJob, WorkerRuntimeStatus } from '../types';
 import { getRuntimeConfig } from '../utils/runtime-config';
@@ -53,7 +54,9 @@ export class WorkerService implements OnModuleInit, OnModuleDestroy {
         queue,
         async (job) => {
           this.lastHeartbeat = new Date().toISOString();
-          const result = await this.handlers.handle(this.fromBullJob(queue, job));
+          const workerJob = this.fromBullJob(queue, job);
+          assertWorkerJobAuthenticated(workerJob);
+          const result = await this.handlers.handle(workerJob);
           this.processed += 1;
           return result;
         },
@@ -101,6 +104,7 @@ export class WorkerService implements OnModuleInit, OnModuleDestroy {
         }
 
         try {
+          assertWorkerJobAuthenticated(job);
           const result = await this.handlers.handle(job);
           await this.store.complete(job, result);
           this.processed += 1;

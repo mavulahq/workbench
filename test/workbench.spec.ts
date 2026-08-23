@@ -9,6 +9,9 @@ import { WorkerService } from '../src/worker/worker.service';
 import { ServiceTokenService } from '../src/auth/service-token.service';
 import { LegacyBatchesController } from '../src/controllers/legacy-batches.controller';
 import { LegacyBatchRuntimeService } from '../src/worker/legacy-batch-runtime.service';
+import { JobStoreService } from '../src/queue/job-store.service';
+import { signWorkerJob } from '../src/queue/job-auth';
+import { WorkerJob } from '../src/types';
 import { readFileSync } from 'node:fs';
 
 describe('workbench worker runtime', () => {
@@ -463,6 +466,29 @@ describe('workbench worker runtime', () => {
     fetchMock.mockRestore();
   });
 
+  it('rejects unsigned or tenant-tampered queue jobs before requesting a service token', async () => {
+    const fetchMock = jest.spyOn(global, 'fetch');
+    const serviceTokens = moduleFixture.get(ServiceTokenService);
+    const store = moduleFixture.get(JobStoreService);
+    const tokenMock = jest.spyOn(serviceTokens, 'forTenant');
+    tokenMock.mockClear();
+    const unsigned = forgedSettlementJob();
+    const signedForAttacker = {
+      ...unsigned,
+      tenant_id: 'attacker_tenant',
+      auth: signWorkerJob({ ...unsigned, tenant_id: 'attacker_tenant' }),
+    };
+    const claimSpy = jest.spyOn(store, 'claim').mockResolvedValue(null);
+    claimSpy.mockResolvedValueOnce(unsigned);
+    expect(await worker.processOnce()).toBe(1);
+    claimSpy.mockResolvedValueOnce({ ...signedForAttacker, tenant_id: 'victim_tenant' });
+    expect(await worker.processOnce()).toBe(1);
+    expect(tokenMock).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    claimSpy.mockRestore();
+    fetchMock.mockRestore();
+  });
+
   it('publishes payment settlement outbox events to ledger-core event jobs', async () => {
     const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
       ok: true,
@@ -674,6 +700,25 @@ describe('workbench worker runtime', () => {
     nowMock.mockRestore();
   });
 });
+
+function forgedSettlementJob(): WorkerJob {
+  return {
+    id: 'job_forged_settlement_001',
+    queue: 'payments',
+    type: 'PAYMENT_SETTLEMENT',
+    tenant_id: 'victim_tenant',
+    payload: {
+      provider_reference: 'forged_provider',
+      provider_event_id: 'forged_event',
+      status: 'succeeded',
+    },
+    status: 'PROCESSING',
+    attempts: 1,
+    max_attempts: 1,
+    created_at: '2026-08-23T10:00:00.000Z',
+    updated_at: '2026-08-23T10:00:00.000Z',
+  };
+}
 
 function paymentPayload(idempotencyKey: string, providerReference: string) {
   return {
