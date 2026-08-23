@@ -242,6 +242,9 @@ describe('workbench worker runtime', () => {
       result: { accepted: true, type: 'PAYMENT_SETTLEMENT', state: 'SETTLED' },
     });
     await expect(jobsController.get({ tenantId: 'tenant_b' }, capture.id)).rejects.toThrow('Job not found');
+    await expect(jobsController.get({} as any, capture.id)).rejects.toThrow('Authenticated tenant is required');
+    await expect(jobStore.get(capture.id, 'tenant_b')).resolves.toBeNull();
+    await expect(jobStore.get(capture.id, '')).resolves.toBeNull();
     await expect(jobsController.get({ tenantId: 'tenant_a' }, capture.id)).resolves.toMatchObject({
       id: capture.id,
       tenant_id: 'tenant_a',

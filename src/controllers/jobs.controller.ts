@@ -27,6 +27,9 @@ export class JobsController {
   @Get(':jobId')
   @RequirePermissions('workbench.read')
   async get(@Req() req: any, @Param('jobId') jobId: string) {
+    if (!req.tenantId) {
+      throw new ForbiddenException('Authenticated tenant is required');
+    }
     const job = await this.store.get(jobId, req.tenantId);
     if (!job) {
       throw new NotFoundException(`Job not found: ${jobId}`);
