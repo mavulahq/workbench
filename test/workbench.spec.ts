@@ -105,6 +105,7 @@ describe('workbench worker runtime', () => {
       id: job.id,
       tenant_id: 'test_inst_001',
     });
+    await worker.processOnce();
   });
 
   it('runs payment reconciliation jobs on the payments queue', async () => {
