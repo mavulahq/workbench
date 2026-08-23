@@ -1,3 +1,4 @@
+import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AppModule } from '../src/app.module';
 import { JobsController } from '../src/controllers/jobs.controller';
@@ -80,12 +81,29 @@ describe('workbench worker runtime', () => {
     expect(job.status).toBe('QUEUED');
     expect(await worker.processOnce()).toBe(1);
 
-    const processed = await jobsController.get(job.id);
+    const processed = await jobsController.get({ tenantId: 'test_inst_001' }, job.id);
     expect(processed.status).toBe('COMPLETED');
     expect(processed.result).toMatchObject({
       accepted: true,
       state: 'PROVIDER_PENDING',
       type: 'PAYMENT_CAPTURE',
+    });
+  });
+
+  it('returns 404 when reading a job owned by another tenant', async () => {
+    const job = await jobsController.create({ tenantId: 'test_inst_001' }, {
+      queue: 'payments',
+      type: 'PAYMENT_CAPTURE',
+      tenant_id: 'test_inst_001',
+      payload: paymentPayload('idem_cross_tenant_get_001', 'provider_cross_tenant_get_001'),
+    });
+
+    await expect(jobsController.get({ tenantId: 'test_inst_002' }, job.id)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    await expect(jobsController.get({ tenantId: 'test_inst_001' }, job.id)).resolves.toMatchObject({
+      id: job.id,
+      tenant_id: 'test_inst_001',
     });
   });
 
@@ -98,7 +116,7 @@ describe('workbench worker runtime', () => {
     });
 
     expect(await worker.processOnce()).toBe(1);
-    await expect(jobsController.get(job.id)).resolves.toMatchObject({
+    await expect(jobsController.get({ tenantId: 'test_inst_001' }, job.id)).resolves.toMatchObject({
       status: 'COMPLETED',
       result: {
         accepted: true,
@@ -203,7 +221,7 @@ describe('workbench worker runtime', () => {
     });
 
     expect(await worker.processOnce()).toBe(1);
-    await expect(jobsController.get(job.id)).resolves.toMatchObject({
+    await expect(jobsController.get({ tenantId: 'test_inst_001' }, job.id)).resolves.toMatchObject({
       status: 'COMPLETED',
       result: { accepted: true, executed_workflows: 1 },
     });
@@ -258,7 +276,7 @@ describe('workbench worker runtime', () => {
     });
 
     expect(await worker.processOnce()).toBe(1);
-    await expect(jobsController.get(job.id)).resolves.toMatchObject({
+    await expect(jobsController.get({ tenantId: 'test_inst_001' }, job.id)).resolves.toMatchObject({
       status: 'COMPLETED',
       result: { accepted: true, event_id: event.event_id },
     });
@@ -316,7 +334,7 @@ describe('workbench worker runtime', () => {
     });
 
     expect(await worker.processOnce()).toBe(1);
-    await expect(jobsController.get(job.id)).resolves.toMatchObject({
+    await expect(jobsController.get({ tenantId: 'test_inst_001' }, job.id)).resolves.toMatchObject({
       status: 'COMPLETED',
       result: { accepted: true, event_id: event.event_id },
     });
@@ -356,7 +374,7 @@ describe('workbench worker runtime', () => {
     });
 
     expect(await worker.processOnce()).toBe(1);
-    await expect(jobsController.get(job.id)).resolves.toMatchObject({
+    await expect(jobsController.get({ tenantId: 'test_inst_001' }, job.id)).resolves.toMatchObject({
       status: 'COMPLETED',
       result: { accepted: true, event_id: 'evt_partial' },
     });
@@ -415,7 +433,7 @@ describe('workbench worker runtime', () => {
     });
 
     expect(await worker.processOnce()).toBe(1);
-    await expect(jobsController.get(job.id)).resolves.toMatchObject({
+    await expect(jobsController.get({ tenantId: 'test_inst_001' }, job.id)).resolves.toMatchObject({
       status: 'COMPLETED',
       result: { accepted: true, event_id: event.event_id },
     });
@@ -454,7 +472,7 @@ describe('workbench worker runtime', () => {
     });
 
     expect(await worker.processOnce()).toBe(1);
-    await expect(jobsController.get(job.id)).resolves.toMatchObject({
+    await expect(jobsController.get({ tenantId: 'test_inst_001' }, job.id)).resolves.toMatchObject({
       status: 'FAILED',
       last_error: 'domain event tenant does not match the worker job tenant',
     });

@@ -25,8 +25,8 @@ export class JobsController {
 
   @Get(':jobId')
   @RequirePermissions('workbench.read')
-  async get(@Param('jobId') jobId: string) {
-    const job = await this.store.get(jobId);
+  async get(@Req() req: any, @Param('jobId') jobId: string) {
+    const job = await this.store.get(req.tenantId, jobId);
     if (!job) {
       throw new NotFoundException(`Job not found: ${jobId}`);
     }

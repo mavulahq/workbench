@@ -164,15 +164,17 @@ export class JobStoreService implements OnModuleDestroy {
     );
   }
 
-  async get(jobId: string): Promise<WorkerJob | null> {
+  async get(tenantId: string, jobId: string): Promise<WorkerJob | null> {
     if (this.usesMemory()) {
-      return this.memory.get(jobId);
+      const job = this.memory.get(jobId);
+      return job?.tenant_id === tenantId ? job : null;
     }
 
     for (const queueName of this.config.queues) {
       const bullJob = await this.queue(queueName).getJob(jobId);
       if (bullJob) {
-        return this.fromBullJob(queueName, bullJob);
+        const job = await this.fromBullJob(queueName, bullJob);
+        return job.tenant_id === tenantId ? job : null;
       }
     }
     return null;
