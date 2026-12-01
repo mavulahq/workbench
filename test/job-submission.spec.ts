@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { JobSubmissionService } from '../src/idempotency/job-submission.service';
 import type { WorkerJob } from '../src/types';
 
@@ -58,22 +59,51 @@ describe('JobSubmissionService', () => {
   it('returns 503 when completing a durable receipt fails', async () => {
     const service = new JobSubmissionService();
     (service as any).pool = {};
-    jest.spyOn(service as any, 'reservePostgres').mockResolvedValue({
-      requestHash: expect.anything(), jobId: 'job_storage_complete', state: 'PENDING', responseBody: null,
-    });
-    jest.spyOn(service as any, 'completePostgres').mockRejectedValue(new Error('database unavailable')); 
 
-    await expect(service.submit({
+    const input = {
       tenantId: 'tenant-storage-complete', actorId: 'operator-1',
       correlationId: 'corr-storage-complete', idempotencyKey: 'job-submit-storage-002',
       request: { type: 'PAYMENT_RECONCILIATION', payload: { limit: 10 } },
-    }, async (jobId) => ({
-      id: jobId, queue: 'payments', type: 'PAYMENT_RECONCILIATION', tenant_id: 'tenant-storage-complete',
-      payload: { limit: 10 }, status: 'QUEUED', attempts: 0, max_attempts: 3,
-      created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-    })).rejects.toMatchObject({
+    };
+    const requestHash = createHash('sha256').update(canonicalJson({
+      actor_id: input.actorId,
+      correlation_id: input.correlationId,
+      request: input.request,
+    })).digest('hex');
+
+    jest.spyOn(service as any, 'reservePostgres').mockResolvedValue({
+      requestHash,
+      jobId: 'job_storage_complete',
+      state: 'PENDING',
+      responseBody: null,
+    });
+    jest.spyOn(service as any, 'completePostgres').mockRejectedValue(new Error('database unavailable')); 
+
+    await expect(service.submit(input, async (jobId) => ({
+      id: jobId,
+      queue: 'payments',
+      type: 'PAYMENT_RECONCILIATION',
+      tenant_id: input.tenantId,
+      payload: { limit: 10 },
+      status: 'QUEUED',
+      attempts: 0,
+      max_attempts: 3,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }))).rejects.toMatchObject({
       status: 503,
       response: { code: 'JOB_RECEIPT_STORAGE_UNAVAILABLE' },
     });
   });
 });
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}

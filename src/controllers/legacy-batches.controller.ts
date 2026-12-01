@@ -13,6 +13,7 @@ import {
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { LegacyBatchConflictError, LegacyBatchStateError, MAX_LEGACY_ARTIFACT_BYTES } from '@mavula/legacy-connectors';
 import { RequirePermissions } from '../auth/permissions.decorator';
@@ -34,13 +35,14 @@ export class LegacyBatchesController {
   ) {
     return this.translate(async () => {
       this.requiredHeaders(idempotencyKey, correlationId);
+      const existed = await this.hasLegacyReceipt(req.tenantId, 'EXPORT', idempotencyKey);
       const receipt = await this.runtime.getManager().requestExport({
         tenant_id: req.tenantId, institution_id: req.institutionId, idempotency_key: idempotencyKey,
         correlation_id: correlationId, requested_by: req.identity.sub, period_from: body.period_from,
         period_to: body.period_to, generated_at: body.generated_at, legal_basis_code: body.legal_basis_code,
         retention_until: body.retention_until,
       });
-      if (receipt.state === 'QUEUED') {
+      if (receipt.state === 'QUEUED' && !existed) {
         this.requireLegacyQueue();
         await this.enqueue(receipt.id, req.tenantId, 'LEGACY_EXPORT');
       }
@@ -59,16 +61,23 @@ export class LegacyBatchesController {
     return this.translate(async () => {
       this.requiredHeaders(idempotencyKey, correlationId);
       if (!file?.buffer) throw new BadRequestException('A multipart file field is required');
+      const existed = await this.hasLegacyReceipt(req.tenantId, 'IMPORT', idempotencyKey);
       const receipt = await this.runtime.getManager().stageImport({
         tenant_id: req.tenantId, institution_id: req.institutionId, idempotency_key: idempotencyKey,
         correlation_id: correlationId, requested_by: req.identity.sub, filename: file.originalname, content: file.buffer,
       });
-      if (receipt.state === 'QUEUED') {
+      if (receipt.state === 'QUEUED' && !existed) {
         this.requireLegacyQueue();
         await this.enqueue(receipt.id, req.tenantId, 'LEGACY_IMPORT');
       }
       return this.present(receipt);
     });
+  }
+
+  private async hasLegacyReceipt(tenantId: string, direction: 'EXPORT' | 'IMPORT', idempotencyKey: string): Promise<boolean> {
+    const digest = createHash('sha256').update(idempotencyKey).digest('hex');
+    const receipts = await this.runtime.getManager().list(tenantId, 500);
+    return receipts.some((receipt: any) => receipt.direction === direction && receipt.idempotency_key_digest === digest);
   }
 
   @Get('legacy-batches')
@@ -138,7 +147,7 @@ export class LegacyBatchesController {
 
   private async requireBatch(tenantId: string, batchId: string) {
     const receipt = await this.runtime.getManager().get(tenantId, batchId);
-    if (!receipt) throw new NotFoundException('Legacy batch not found');
+    if (!receipt) throw new NotFoundException('NotFoundException');
     return receipt;
   }
 
