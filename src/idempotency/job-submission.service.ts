@@ -6,7 +6,7 @@ import {
   OnModuleInit,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { Pool, type PoolClient, type PoolConfig } from 'pg';
 import type { WorkerJob } from '../types';
 import { getRuntimeConfig } from '../utils/runtime-config';
@@ -69,12 +69,16 @@ export class JobSubmissionService implements OnModuleInit, OnModuleDestroy {
       correlation_id: correlationId,
       request: input.request,
     }));
-    const receiptNonce = randomBytes(16).toString('hex');
-    const jobId = `job_${digest(`${input.tenantId}:create-job:${keyDigest}:${receiptNonce}`).slice(0, 48)}`;
+    const jobId = `job_${digest(`${input.tenantId}:create-job:${keyDigest}`).slice(0, 48)}`;
 
-    const receipt = this.pool
-      ? await this.reservePostgres(input.tenantId, keyDigest, requestHash, jobId, correlationId, input.actorId)
-      : this.reserveMemory(input.tenantId, keyDigest, requestHash, jobId);
+    let receipt: ReceiptRow;
+    try {
+      receipt = this.pool
+        ? await this.reservePostgres(input.tenantId, keyDigest, requestHash, jobId, correlationId, input.actorId)
+        : this.reserveMemory(input.tenantId, keyDigest, requestHash, jobId);
+    } catch {
+      throw this.receiptStorageUnavailable();
+    }
 
     if (receipt.requestHash !== requestHash) {
       throw new ConflictException({
@@ -98,17 +102,29 @@ export class JobSubmissionService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
-    if (this.pool) {
-      await this.completePostgres(input.tenantId, keyDigest, requestHash, job);
-    } else {
-      this.memory.set(this.memoryKey(input.tenantId, keyDigest), {
-        requestHash,
-        jobId: receipt.jobId,
-        state: 'COMPLETED',
-        responseBody: job,
-      });
+    try {
+      if (this.pool) {
+        await this.completePostgres(input.tenantId, keyDigest, requestHash, job);
+      } else {
+        this.memory.set(this.memoryKey(input.tenantId, keyDigest), {
+          requestHash,
+          jobId: receipt.jobId,
+          state: 'COMPLETED',
+          responseBody: job,
+        });
+      }
+    } catch {
+      throw this.receiptStorageUnavailable();
     }
     return { job, replayed: false };
+  }
+
+  private receiptStorageUnavailable(): ServiceUnavailableException {
+    return new ServiceUnavailableException({
+      statusCode: 503,
+      code: 'JOB_RECEIPT_STORAGE_UNAVAILABLE',
+      message: 'The durable job receipt store is temporarily unavailable; retry with the same Idempotency-Key',
+    });
   }
 
   private async reservePostgres(
