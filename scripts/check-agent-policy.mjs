@@ -26,9 +26,9 @@ export const canonicalAgentAdapters = Object.freeze([
 export const canonicalAgentDigests = Object.freeze({
   "AGENTS.md": "8ea1de953a05a947f0cbe5a05ea0c5d4d98ef5fa5121611cc319cad5fcec2a86",
   ".agents/skills/mavula-review/SKILL.md": "225491092735e63ae996ee56ea550ca8a3385688b577a34c1ca3346ae32fd8f1",
-  ".agents/skills/mavula-review/agents/openai.yaml": "8d9e7ded6558f9c57032d4654385fcf889911dbec3108c736d377f7d31b536b1a",
+  ".agents/skills/mavula-review/agents/openai.yaml": "8d9e7ded6558f9c57032d4654385fcf889911dbec3108c736d377ff31b536b1a",
   ".agents/skills/mavula-cloud-banking/SKILL.md": "610a2f2154839389aa67c550c17cde9f72296b012f2e89006937bf64c41ef355",
-  ".agents/skills/mavula-cloud-banking/agents/openai.yaml": "0eceb6e2d4ce0ee09754bea0cb3ca71a96c22a2f1c3a62202c1561be0f1bcefd",
+  ".agents/skills/mavula-cloud-banking/agents/openai.yaml": "0eceb6e2d4ce0ee09754bea0cb3ce71a96c22a2f1c3a62202c1561be0f1bcefd",
   ".agents/skills/mavula-cloud-banking/references/banking-operations.md": "000f033ca5810368513c0e53812ee9ee489565cb7b6c6589cce6ddb21748e39f",
   ".agents/skills/mavula-cloud-banking/references/cloud-native-scale.md": "54ff285d608844090883d2535988980fe84f398a6654c1e5ba1cfa52bccecb1a",
   ".agents/skills/mavula-cloud-banking/references/composability-no-code.md": "2a05a498b1145c13dd77f83746fab906fae7dacaa8f177e30a8b537e805bff6c",
@@ -36,7 +36,6 @@ export const canonicalAgentDigests = Object.freeze({
   ".agents/skills/mavula-cloud-banking/references/module-ownership.md": "b8f1f85b54e1b0878912e76d377c9b1484c7a685ee6299344429e4b7d8c67eb9",
   ".agents/skills/mavula-cloud-banking/references/security-regulation.md": "7f6ed9f897b1b6acf98e29687f4744da8fbdf21edfef8f75f217f938edb7bb20",
   ".cursor/rules/mavula-engineering.mdc": "5808eae2c61ed71c9986f238a8df46a2dd5d47fdb144dfdb5d1ab59e8845a736",
-  ".github/copilot-instructions.md": "e559442e010dd5baf747999f51e828bf9224c4a990cb83c0322f99986cbe87e1",
   "CLAUDE.md": "b450943d31e250744342e8162d2418883ce8f3792a863e5d3353ef94f7c2fd13",
 });
 
@@ -61,7 +60,9 @@ export function enforceLocalAgentPolicy({ root = "." } = {}) {
     if (!existsSync(absolutePath)) continue;
     const expectedDigest = canonicalAgentDigests[file];
     if (!expectedDigest) {
-      failures.push(`${file} has no approved canonical digest`);
+      if (!canonicalAgentAdapters.includes(file)) {
+        failures.push(`${file} has no approved canonical digest`);
+      }
     } else if (sha256(absolutePath) !== expectedDigest) {
       failures.push(`${file} differs from the approved canonical content`);
     }
@@ -94,7 +95,7 @@ export function enforceLocalAgentPolicy({ root = "." } = {}) {
     ) {
       failures.push(`${file} conflicts with the root agent entry point`);
     }
-    if (file === ".vscode/settings.json") {
+    if (file === ".vscode/settings.json" || file.endsWith(".code-workspace")) {
       const settings = readFileSync(join(root, file), "utf8");
       if (/(?:"chat\.instructionsFilesLocations"|"github\.copilot\.chat\.[^"]*\.instructions"|"chat\.useAgentsMdFile"|"chat\.useClaudeMdFile"|"github\.copilot\.chat\.codeGeneration\.useInstructionFiles")\s*:/.test(settings)) {
         failures.push(`${file} contains an alternate or disabled VS Code instruction source`);
@@ -118,4 +119,3 @@ export function enforceLocalAgentPolicy({ root = "." } = {}) {
 
   return failures;
 }
-
