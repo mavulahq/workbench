@@ -26,9 +26,9 @@ export const canonicalAgentAdapters = Object.freeze([
 export const canonicalAgentDigests = Object.freeze({
   "AGENTS.md": "8ea1de953a05a947f0cbe5a05ea0c5d4d98ef5fa5121611cc319cad5fcec2a86",
   ".agents/skills/mavula-review/SKILL.md": "225491092735e63ae996ee56ea550ca8a3385688b577a34c1ca3346ae32fd8f1",
-  ".agents/skills/mavula-review/agents/openai.yaml": "8d9e7ded6558f9c57032d4654385fcf889911dbec3108c736d377ff31b536b1a",
+  ".agents/skills/mavula-review/agents/openai.yaml": "8d9e7ded6558f9c57032d4654385fcf889911dbec3108c736d377f7d31b536b1a",
   ".agents/skills/mavula-cloud-banking/SKILL.md": "610a2f2154839389aa67c550c17cde9f72296b012f2e89006937bf64c41ef355",
-  ".agents/skills/mavula-cloud-banking/agents/openai.yaml": "0eceb6e2d4ce0ee09754bea0cb3c371a96c22a2f1c3a62202c1561be0f1bcefd",
+  ".agents/skills/mavula-cloud-banking/agents/openai.yaml": "0eceb6e2d4ce0ee09754bea0cb3ca71a96c22a2f1c3a62202c1561be0f1bcefd",
   ".agents/skills/mavula-cloud-banking/references/banking-operations.md": "000f033ca5810368513c0e53812ee9ee489565cb7b6c6589cce6ddb21748e39f",
   ".agents/skills/mavula-cloud-banking/references/cloud-native-scale.md": "54ff285d608844090883d2535988980fe84f398a6654c1e5ba1cfa52bccecb1a",
   ".agents/skills/mavula-cloud-banking/references/composability-no-code.md": "2a05a498b1145c13dd77f83746fab906fae7dacaa8f177e30a8b537e805bff6c",
@@ -80,6 +80,9 @@ export function enforceLocalAgentPolicy({ root = "." } = {}) {
     }
     if (file.startsWith(".github/instructions/")) {
       failures.push(`${file} is not part of the canonical Copilot policy`);
+    }
+    if (file.startsWith(".github/skills/")) {
+      failures.push(`${file} is not part of the canonical Copilot skill policy`);
     }
     if (file.startsWith(".claude/")) {
       failures.push(`${file} conflicts with the canonical Claude policy`);
