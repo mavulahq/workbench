@@ -96,10 +96,18 @@ test("rejects VS Code instruction overrides but accepts ordinary settings", () =
   }
 });
 
+test("Copilot adapter explicitly references canonical skills", () => {
+  withPolicyRepository(
+    () => {},
+    (failures) => {
+      assert.deepEqual(failures, []);
+    },
+  );
+});
+
 test("rejects modified canonical policy content", () => {
   withPolicyRepository(
     (root) => write(root, ".agents/skills/mavula-review/SKILL.md", "stub\n"),
     (failures) => assert.ok(failures.some((failure) => failure.includes("differs from the approved canonical content"))),
   );
 });
-
