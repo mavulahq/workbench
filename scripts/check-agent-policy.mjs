@@ -23,6 +23,30 @@ export const canonicalAgentAdapters = Object.freeze([
   "CLAUDE.md",
 ]);
 
+export const canonicalCopilotInstructions = `# MAVULA Agent Instructions
+
+For architecture, implementation, operations, security, scalability,
+composability, and no-code configuration, read and follow the canonical skill:
+
+\`@.agents/skills/mavula-cloud-banking/SKILL.md\`
+
+Load the relevant cloud-banking references when the task requires them:
+
+- \`@.agents/skills/mavula-cloud-banking/references/module-ownership.md\`
+- \`@.agents/skills/mavula-cloud-banking/references/banking-operations.md\`
+- \`@.agents/skills/mavula-cloud-banking/references/security-regulation.md\`
+- \`@.agents/skills/mavula-cloud-banking/references/cloud-native-scale.md\`
+- \`@.agents/skills/mavula-cloud-banking/references/composability-no-code.md\`
+- \`@.agents/skills/mavula-cloud-banking/references/engineering-data.md\`
+
+For reviews, read and follow:
+
+\`@.agents/skills/mavula-review/SKILL.md\`
+
+Prioritize financial invariants, ownership, tenant and data safety, security,
+recovery, capacity evidence, and CI reproducibility.
+`;
+
 export const canonicalAgentDigests = Object.freeze({
   "AGENTS.md": "8ea1de953a05a947f0cbe5a05ea0c5d4d98ef5fa5121611cc319cad5fcec2a86",
   ".agents/skills/mavula-review/SKILL.md": "225491092735e63ae996ee56ea550ca8a3385688b577a34c1ca3346ae32fd8f1",
@@ -64,6 +88,9 @@ export function enforceLocalAgentPolicy({ root = "." } = {}) {
         failures.push(`${file} has no approved canonical digest`);
       }
     } else if (sha256(absolutePath) !== expectedDigest) {
+      failures.push(`${file} differs from the approved canonical content`);
+    }
+    if (file === ".github/copilot-instructions.md" && readFileSync(absolutePath, "utf8") !== canonicalCopilotInstructions) {
       failures.push(`${file} differs from the approved canonical content`);
     }
   }

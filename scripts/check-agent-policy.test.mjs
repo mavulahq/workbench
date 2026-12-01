@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import {
   canonicalAgentAdapters,
   canonicalAgentFiles,
+  canonicalCopilotInstructions,
   enforceLocalAgentPolicy,
 } from "./check-agent-policy.mjs";
 
@@ -26,7 +27,7 @@ function withPolicyRepository(mutate, verify) {
     assert.equal(initialized.status, 0, initialized.stderr);
     const staged = spawnSync("git", ["add", "."], { cwd: root, encoding: "utf8" });
     assert.equal(staged.status, 0, staged.stderr);
-    verify(enforceLocalAgentPolicy({ root }));
+    verify(enforceLocalAgentPolicy({ root }), root);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
@@ -114,7 +115,19 @@ test("rejects instruction overrides in VS Code workspace files", () => {
 test("Copilot adapter explicitly references canonical skills", () => {
   withPolicyRepository(
     () => {},
-    (failures) => assert.deepEqual(failures, []),
+    (failures, root) => {
+      const adapter = readFileSync(join(root, ".github/copilot-instructions.md"), "utf8");
+      assert.deepEqual(failures, []);
+      assert.equal(adapter, canonicalCopilotInstructions);
+      for (const skill of [
+        "@.agents/skills/mavula-cloud-banking/SKILL.md",
+        "@.agents/skills/mavula-review/SKILL.md",
+      ]) assert.ok(adapter.includes(skill), `missing explicit Copilot reference ${skill}`);
+    },
+  );
+  withPolicyRepository(
+    (root) => write(root, ".github/copilot-instructions.md", "# MAVULA Agent Instructions\\n\nUse mavula-review and mavula-cloud-banking.\\n"),
+    (failures) => assert.ok(failures.some((failure) => failure.includes(".github/copilot-instructions.md differs from the approved canonical content"))),
   );
 });
 
