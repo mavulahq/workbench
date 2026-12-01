@@ -6,7 +6,7 @@ import {
   OnModuleInit,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { Pool, type PoolClient, type PoolConfig } from 'pg';
 import type { WorkerJob } from '../types';
 import { getRuntimeConfig } from '../utils/runtime-config';
@@ -69,7 +69,8 @@ export class JobSubmissionService implements OnModuleInit, OnModuleDestroy {
       correlation_id: correlationId,
       request: input.request,
     }));
-    const jobId = `job_${digest(`${input.tenantId}:create-job:${keyDigest}`).slice(0, 48)}`;
+    const receiptNonce = randomBytes(16).toString('hex');
+    const jobId = `job_${digest(`${input.tenantId}:create-job:${keyDigest}:${receiptNonce}`).slice(0, 48)}`;
 
     const receipt = this.pool
       ? await this.reservePostgres(input.tenantId, keyDigest, requestHash, jobId, correlationId, input.actorId)
