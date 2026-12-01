@@ -34,14 +34,16 @@ export class LegacyBatchesController {
   ) {
     return this.translate(async () => {
       this.requiredHeaders(idempotencyKey, correlationId);
-      this.requireLegacyQueue();
       const receipt = await this.runtime.getManager().requestExport({
         tenant_id: req.tenantId, institution_id: req.institutionId, idempotency_key: idempotencyKey,
         correlation_id: correlationId, requested_by: req.identity.sub, period_from: body.period_from,
         period_to: body.period_to, generated_at: body.generated_at, legal_basis_code: body.legal_basis_code,
         retention_until: body.retention_until,
       });
-      if (receipt.state === 'QUEUED') await this.enqueue(receipt.id, req.tenantId, 'LEGACY_EXPORT');
+      if (receipt.state === 'QUEUED') {
+        this.requireLegacyQueue();
+        await this.enqueue(receipt.id, req.tenantId, 'LEGACY_EXPORT');
+      }
       return this.present(receipt);
     });
   }
@@ -56,13 +58,15 @@ export class LegacyBatchesController {
   ) {
     return this.translate(async () => {
       this.requiredHeaders(idempotencyKey, correlationId);
-      this.requireLegacyQueue();
       if (!file?.buffer) throw new BadRequestException('A multipart file field is required');
       const receipt = await this.runtime.getManager().stageImport({
         tenant_id: req.tenantId, institution_id: req.institutionId, idempotency_key: idempotencyKey,
         correlation_id: correlationId, requested_by: req.identity.sub, filename: file.originalname, content: file.buffer,
       });
-      if (receipt.state === 'QUEUED') await this.enqueue(receipt.id, req.tenantId, 'LEGACY_IMPORT');
+      if (receipt.state === 'QUEUED') {
+        this.requireLegacyQueue();
+        await this.enqueue(receipt.id, req.tenantId, 'LEGACY_IMPORT');
+      }
       return this.present(receipt);
     });
   }
