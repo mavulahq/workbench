@@ -28,7 +28,7 @@ paths:
       tags: [Jobs]
       x-mavula-permissions: [workbench.jobs.write]
       parameters:
-        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/JobIdempotencyKey' }
         - { $ref: '#/components/parameters/CorrelationId' }
       requestBody:
         required: true
@@ -248,6 +248,7 @@ components:
   parameters:
     BatchId: { in: path, name: batchId, required: true, schema: { type: string, format: uuid } }
     IdempotencyKey: { in: header, name: Idempotency-Key, required: true, description: Reuse only with an identical request., schema: { type: string, minLength: 1, maxLength: 255 } }
+    JobIdempotencyKey: { in: header, name: Idempotency-Key, required: true, description: Reuse only with an identical request. Job submissions require 16–128 ASCII letters, digits, dot, underscore, colon, or dash., schema: { type: string, minLength: 16, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$' } }
     CorrelationId: { in: header, name: X-Correlation-ID, required: true, schema: { type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$' } }
   schemas:
     MoneyMinor:
